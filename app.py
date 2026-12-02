@@ -184,6 +184,7 @@ def pay_cfg():
 
 NOTIFY_DEFAULTS = {
     "notify_enabled": "0",
+    "buyer_email_enabled": "0",
     "notify_email": "",
     "smtp_host": "",
     "smtp_port": "465",
@@ -206,6 +207,11 @@ def notify_cfg():
 def notify_ready(cfg):
     return bool(cfg["smtp_host"] and cfg["notify_email"]
                 and cfg["smtp_user"] and cfg["smtp_pass"])
+
+
+def smtp_ready(cfg):
+    """SMTP 本身是否可发信(不要求站长收件邮箱;给买家发邮件用)。"""
+    return bool(cfg["smtp_host"] and cfg["smtp_user"] and cfg["smtp_pass"])
 
 
 def _manual_order_email(order, link=None):
@@ -303,10 +309,69 @@ def maybe_notify_manual(order):
         app.logger.warning("manual order notify failed: %s", e)
 
 
+def _buyer_delivery_email(order, groups):
+    site = (store.get_settings().get("site_name") or "发卡网").strip()
+    no = order["out_trade_no"]
+    text_lines = [f"您在 {site} 购买的商品已发货。", f"订单号:{no}", ""]
+    html_parts = [f"<p>您在 {_esc(site)} 购买的商品已发货。</p>",
+                  f"<p>订单号:<b>{_esc(no)}</b></p>"]
+    for name, contents in groups.items():
+        text_lines.append(f"【{name}】")
+        html_parts.append(f"<p><b>{_esc(name)}</b></p>")
+        for c in contents:
+            text_lines.append(c)
+            html_parts.append(
+                "<div style=\"white-space:pre-wrap;border:1px solid #ddd;border-radius:6px;"
+                f"padding:8px 10px;margin:4px 0;font-family:monospace\">{_esc(c)}</div>")
+        text_lines.append("")
+    text_lines.append("请妥善保管以上内容;也可以用下单邮箱在本站「订单查询」页随时查看。")
+    html_parts.append("<p>请妥善保管以上内容;也可以用下单邮箱在本站「订单查询」页随时查看。</p>")
+    subject = f"【{site}】订单 {no} 已发货"
+    return subject, "\n".join(text_lines), "".join(html_parts)
+
+
+def _send_buyer_email_in_background(cfg, order_id, to, subject, text, html):
+    def run():
+        ok, err = mailer.send_mail(cfg["smtp_host"], int(cfg["smtp_port"]), cfg["smtp_security"],
+                                   cfg["smtp_user"], cfg["smtp_pass"],
+                                   cfg["smtp_from"] or cfg["smtp_user"],
+                                   to, subject, text, html)
+        if not ok:
+            store.clear_buyer_email(order_id)
+            app.logger.warning("buyer delivery email failed: %s", err)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def maybe_email_buyer(order):
+    """整单发货完成后,把发货内容发到买家邮箱(后台开关 buyer_email_enabled)。
+    只在 status=paid 时发一次(抢占标记防重复);发送失败清掉标记,
+    留待下一次发货动作重试。绝不影响支付/发货流程本身。"""
+    try:
+        if not order or order.get("status") != "paid":
+            return
+        cfg = notify_cfg()
+        if cfg["buyer_email_enabled"] != "1" or not smtp_ready(cfg):
+            return
+        to = (order.get("email") or "").strip()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", to):
+            return
+        if not store.claim_buyer_email(order["id"]):
+            return
+        groups = store.get_order_cards(order["id"])
+        if not groups:
+            store.clear_buyer_email(order["id"])
+            return
+        subject, text, html = _buyer_delivery_email(order, groups)
+        _send_buyer_email_in_background(cfg, order["id"], to, subject, text, html)
+    except Exception as e:
+        app.logger.warning("buyer delivery email failed: %s", e)
+
+
 def fulfill_and_notify(order_id, trade_no="", include_manual=False, manual_contents=None):
     order = store.fulfill_order(order_id, trade_no=trade_no, include_manual=include_manual,
                                 manual_contents=manual_contents)
     maybe_notify_manual(order)
+    maybe_email_buyer(order)
     return order
 
 
@@ -1334,6 +1399,7 @@ def admin_notify_settings():
         cfg = notify_cfg()
         return jsonify({"ok": True, "notify": {
             "enabled": cfg["notify_enabled"] == "1",
+            "buyer_email": cfg["buyer_email_enabled"] == "1",
             "email": cfg["notify_email"],
             "host": cfg["smtp_host"],
             "port": cfg["smtp_port"],
@@ -1345,6 +1411,7 @@ def admin_notify_settings():
     check_csrf()
     data = request.get_json(silent=True) or {}
     enabled = "1" if data.get("enabled") in (True, 1, "1", "true", "on") else "0"
+    buyer = "1" if data.get("buyer_email") in (True, 1, "1", "true", "on") else "0"
     email = str(data.get("email", "") or "").strip()
     host = str(data.get("host", "") or "").strip()
     try:
@@ -1365,6 +1432,7 @@ def admin_notify_settings():
         if not host or not user:
             return jsonify({"ok": False, "error": "启用前需填好 SMTP 服务器和账号"}), 400
     store.set_setting("notify_enabled", enabled)
+    store.set_setting("buyer_email_enabled", buyer)
     store.set_setting("notify_email", email)
     store.set_setting("smtp_host", host)
     store.set_setting("smtp_port", str(port))
@@ -1376,6 +1444,8 @@ def admin_notify_settings():
         store.set_setting("smtp_pass", new_pass)
     if enabled == "1" and not notify_ready(notify_cfg()):
         return jsonify({"ok": False, "error": "启用前需填好 SMTP 密码/授权码"}), 400
+    if buyer == "1" and not smtp_ready(notify_cfg()):
+        return jsonify({"ok": False, "error": "启用买家发货邮件前需填好 SMTP 服务器、账号和密码/授权码"}), 400
     return jsonify({"ok": True})
 
 

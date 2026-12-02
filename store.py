@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS orders (
     client_ip TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     paid_at TEXT,
-    notified_at TEXT
+    notified_at TEXT,
+    buyer_emailed_at TEXT
 );
 CREATE TABLE IF NOT EXISTS order_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -141,6 +142,8 @@ class Store:
             ocols = [r[1] for r in conn.execute("PRAGMA table_info(orders)").fetchall()]
             if "notified_at" not in ocols:
                 conn.execute("ALTER TABLE orders ADD COLUMN notified_at TEXT")
+            if "buyer_emailed_at" not in ocols:
+                conn.execute("ALTER TABLE orders ADD COLUMN buyer_emailed_at TEXT")
             if "coupon_id" not in ocols:
                 conn.execute("ALTER TABLE orders ADD COLUMN coupon_id INTEGER")
             if "discount_cents" not in ocols:
@@ -530,6 +533,18 @@ class Store:
     def clear_notified(self, order_id):
         with WRITE_LOCK, self._conn() as conn:
             conn.execute("UPDATE orders SET notified_at=NULL WHERE id=?", (order_id,))
+
+    def claim_buyer_email(self, order_id):
+        """抢占买家发货邮件名额(防重复发送)。成功返回 True。"""
+        with WRITE_LOCK, self._conn() as conn:
+            cur = conn.execute(
+                "UPDATE orders SET buyer_emailed_at=? WHERE id=? AND (buyer_emailed_at IS NULL OR buyer_emailed_at='')",
+                (now_str(), order_id))
+            return cur.rowcount == 1
+
+    def clear_buyer_email(self, order_id):
+        with WRITE_LOCK, self._conn() as conn:
+            conn.execute("UPDATE orders SET buyer_emailed_at=NULL WHERE id=?", (order_id,))
 
     def get_order_by_no(self, out_trade_no):
         with self._conn() as conn:

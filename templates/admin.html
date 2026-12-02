@@ -173,9 +173,10 @@
   <section id="tab-notify" class="tabpage" style="display:none">
 <div class="panel">
 <h3>邮件通知</h3>
-<p class="muted">手动发货商品的订单付款后,自动发邮件提醒你去后台发货。未付款的订单不通知。</p>
+<p class="muted">手动发货商品的订单付款后,自动发邮件提醒你去后台发货。未付款的订单不通知。勾选「发货后自动把卡密发到买家邮箱」后,整单发货完成时把发货内容发一份到买家下单邮箱(用下面同一套 SMTP 配置发送)。</p>
 <div class="form-grid">
 <label><input type="checkbox" id="ntEnabled"> 启用手动发货订单邮件提醒</label>
+<label><input type="checkbox" id="ntBuyerEmail"> 发货后自动把卡密发到买家邮箱</label>
 <label>收件邮箱 <input id="ntEmail" type="email" placeholder="如:你的邮箱@qq.com"></label>
 <label>SMTP 服务器 <input id="ntHost" placeholder="如:smtp.qq.com"></label>
 <label>端口 <input id="ntPort" type="number" value="465"></label>
@@ -538,6 +539,7 @@ function loadNotifySettings(){
 api('/admin/api/notify-settings').then(function(res){
 var n = res.d.notify;
 document.getElementById('ntEnabled').checked = !!n.enabled;
+document.getElementById('ntBuyerEmail').checked = !!n.buyer_email;
 document.getElementById('ntEmail').value = n.email || '';
 document.getElementById('ntHost').value = n.host || '';
 document.getElementById('ntPort').value = n.port || 465;
@@ -550,6 +552,7 @@ document.getElementById('ntPassHint').textContent = n.pass.configured? ('已配�
 }
 document.getElementById('btnSaveNotify').onclick = function(){
 api('/admin/api/notify-settings', 'POST', {enabled: document.getElementById('ntEnabled').checked,
+buyer_email: document.getElementById('ntBuyerEmail').checked,
 email: document.getElementById('ntEmail').value, host: document.getElementById('ntHost').value,
 port: document.getElementById('ntPort').value, security: document.getElementById('ntSecurity').value,
 user: document.getElementById('ntUser').value, pass: document.getElementById('ntPass').value,
