@@ -173,7 +173,15 @@
   <section id="tab-notify" class="tabpage" style="display:none">
 <div class="panel">
 <h3>邮件通知</h3>
-<p class="muted">手动发货商品的订单付款后,自动发邮件提醒你去后台发货。未付款的订单不通知。勾选「发货后自动把卡密发到买家邮箱」后,整单发货完成时把发货内容发一份到买家下单邮箱(用下面同一套 SMTP 配置发送)。</p>
+<p class="muted">手动发货商品的订单付款后,自动发邮件提醒你去后台发货。未付款的订单不通知。勾选「发货后自动把卡密发到买家邮箱」后,整单发货完成时把发货内容发一份到买家下单邮箱。发信配置可以存多套(QQ 邮箱、Resend 等),用上面的下拉切换,不用每次重填;只有「当前生效」的那套才真的用来发信,测试邮件也按生效的那套发。</p>
+<div class="form-grid">
+<label>发信配置 <select id="ntProfile"></select></label>
+<label>配置名称 <input id="ntProfileName" placeholder="如:QQ邮箱 / Resend"></label>
+</div>
+<div class="btn-row">
+<button class="btn" id="btnActivateProfile">设为当前发信配置</button>
+<button class="btn danger" id="btnDeleteProfile">删除所选配置</button>
+</div>
 <div class="form-grid">
 <label><input type="checkbox" id="ntEnabled"> 启用手动发货订单邮件提醒</label>
 <label><input type="checkbox" id="ntBuyerEmail"> 发货后自动把卡密发到买家邮箱</label>
@@ -535,24 +543,60 @@ api('/admin/api/coupons/' + id + '/void', 'POST').then(function(res){
 if (res.d.ok) { alert('已作废'); loadCoupons(); } else alert(res.d.error);
 });
 }
+var notifyProfiles = [];
+var notifyActive = '';
+function fillNotifyProfile(p){
+if (!p) return;
+document.getElementById('ntProfileName').value = p.name || '';
+document.getElementById('ntHost').value = p.host || '';
+document.getElementById('ntPort').value = p.port || 465;
+document.getElementById('ntSecurity').value = p.security || 'ssl';
+document.getElementById('ntUser').value = p.user || '';
+document.getElementById('ntFrom').value = p.from || '';
+document.getElementById('ntPass').value = '';
+document.getElementById('ntPassHint').textContent = (p.pass && p.pass.configured)? ('已配置(尾号 ' + p.pass.hint + '),留空不改'): '未配置';
+}
 function loadNotifySettings(){
 api('/admin/api/notify-settings').then(function(res){
 var n = res.d.notify;
 document.getElementById('ntEnabled').checked = !!n.enabled;
 document.getElementById('ntBuyerEmail').checked = !!n.buyer_email;
 document.getElementById('ntEmail').value = n.email || '';
-document.getElementById('ntHost').value = n.host || '';
-document.getElementById('ntPort').value = n.port || 465;
-document.getElementById('ntSecurity').value = n.security || 'ssl';
-document.getElementById('ntUser').value = n.user || '';
-document.getElementById('ntFrom').value = n.from || '';
-document.getElementById('ntPass').value = '';
-document.getElementById('ntPassHint').textContent = n.pass.configured? ('已配置(尾号 ' + n.pass.hint + '),留空不改'): '未配置';
+notifyProfiles = n.profiles || [];
+notifyActive = n.active_profile || '';
+var sel = document.getElementById('ntProfile');
+sel.innerHTML = notifyProfiles.map(function(p){
+return '<option value="' + esc(p.name) + '"' + (p.name === notifyActive? ' selected': '') + '>' + esc(p.name) + (p.name === notifyActive? '(当前生效)': '') + '</option>';
+}).join('');
+var cur = null;
+notifyProfiles.forEach(function(p){ if (p.name === notifyActive) cur = p; });
+if (cur) fillNotifyProfile(cur);
+else fillNotifyProfile({name: '', host: n.host, port: n.port, security: n.security, user: n.user, from: n.from, pass: n.pass});
 });
 }
+document.getElementById('ntProfile').onchange = function(){
+var name = this.value;
+notifyProfiles.forEach(function(p){ if (p.name === name) fillNotifyProfile(p); });
+};
+document.getElementById('btnActivateProfile').onclick = function(){
+var name = document.getElementById('ntProfile').value;
+if (!name) { alert('先选一套配置'); return; }
+api('/admin/api/mail-profiles/activate', 'POST', {name: name}).then(function(res){
+if (res.d.ok) { alert('已切换到「' + name + '」发信'); loadNotifySettings(); } else alert(res.d.error);
+});
+};
+document.getElementById('btnDeleteProfile').onclick = function(){
+var name = document.getElementById('ntProfile').value;
+if (!name) return;
+if (!confirm('删除发信配置「' + name + '」?')) return;
+api('/admin/api/mail-profiles/delete', 'POST', {name: name}).then(function(res){
+if (res.d.ok) { alert('已删除'); loadNotifySettings(); } else alert(res.d.error);
+});
+};
 document.getElementById('btnSaveNotify').onclick = function(){
 api('/admin/api/notify-settings', 'POST', {enabled: document.getElementById('ntEnabled').checked,
 buyer_email: document.getElementById('ntBuyerEmail').checked,
+profile_name: document.getElementById('ntProfileName').value,
 email: document.getElementById('ntEmail').value, host: document.getElementById('ntHost').value,
 port: document.getElementById('ntPort').value, security: document.getElementById('ntSecurity').value,
 user: document.getElementById('ntUser').value, pass: document.getElementById('ntPass').value,

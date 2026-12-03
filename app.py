@@ -214,6 +214,60 @@ def smtp_ready(cfg):
     return bool(cfg["smtp_host"] and cfg["smtp_user"] and cfg["smtp_pass"])
 
 
+def _suggest_profile_name(host):
+    h = (host or "").lower()
+    if "resend" in h:
+        return "Resend"
+    if "qq.com" in h:
+        return "QQ邮箱"
+    if "163.com" in h:
+        return "163邮箱"
+    if "gmail" in h or "google" in h:
+        return "Gmail"
+    return "当前配置"
+
+
+def mail_profiles():
+    """已保存的发信配置列表,每项 {name, host, port, security, user, pass, from}。
+    从未保存过时,用当前生效的 SMTP 设置合成一项(不落库,保存/切换时才落库)。"""
+    raw = store.get_settings().get("smtp_profiles") or ""
+    profiles = []
+    if raw:
+        try:
+            profiles = [p for p in json.loads(raw) if isinstance(p, dict) and p.get("name")]
+        except (ValueError, TypeError):
+            profiles = []
+    if not profiles:
+        cfg = notify_cfg()
+        if cfg["smtp_host"]:
+            profiles = [{"name": _suggest_profile_name(cfg["smtp_host"]),
+                         "host": cfg["smtp_host"], "port": cfg["smtp_port"],
+                         "security": cfg["smtp_security"], "user": cfg["smtp_user"],
+                         "pass": cfg["smtp_pass"], "from": cfg["smtp_from"]}]
+    return profiles
+
+
+def active_profile_name():
+    name = store.get_settings().get("smtp_active") or ""
+    names = [p["name"] for p in mail_profiles()]
+    return name if name in names else (names[0] if names else "")
+
+
+def _save_profiles(profiles):
+    store.set_setting("smtp_profiles", json.dumps(profiles, ensure_ascii=False))
+
+
+def _apply_profile(p):
+    """把一套发信配置设为当前生效(实际发信仍读原来的 smtp_* 设置)。"""
+    store.set_setting("smtp_host", p.get("host", ""))
+    store.set_setting("smtp_port", str(p.get("port", "465")))
+    store.set_setting("smtp_security", p.get("security", "ssl"))
+    store.set_setting("smtp_user", p.get("user", ""))
+    store.set_setting("smtp_pass", p.get("pass", ""))
+    store.set_setting("smtp_from", p.get("from", ""))
+    store.set_setting("smtp_active", p.get("name", ""))
+
+
 def _manual_order_email(order, link=None):
     items = order.get("items") or []
     total = fmt_cents(due_cents(order))
@@ -1407,6 +1461,11 @@ def admin_notify_settings():
             "user": cfg["smtp_user"],
             "pass": _masked(cfg["smtp_pass"]),
             "from": cfg["smtp_from"],
+            "profiles": [{"name": p["name"], "host": p.get("host", ""),
+                          "port": p.get("port", "465"), "security": p.get("security", "ssl"),
+                          "user": p.get("user", ""), "pass": _masked(p.get("pass", "")),
+                          "from": p.get("from", "")} for p in mail_profiles()],
+            "active_profile": active_profile_name(),
         }})
     check_csrf()
     data = request.get_json(silent=True) or {}
@@ -1429,21 +1488,29 @@ def admin_notify_settings():
         import re as _re
         if not _re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
             return jsonify({"ok": False, "error": "收件邮箱格式不正确"}), 400
-        if not host or not user:
-            return jsonify({"ok": False, "error": "启用前需填好 SMTP 服务器和账号"}), 400
     store.set_setting("notify_enabled", enabled)
     store.set_setting("buyer_email_enabled", buyer)
     store.set_setting("notify_email", email)
-    store.set_setting("smtp_host", host)
-    store.set_setting("smtp_port", str(port))
-    store.set_setting("smtp_security", security)
-    store.set_setting("smtp_user", user)
-    store.set_setting("smtp_from", sender)
+    # 发信配置可存多套、一键切换:表单内容存进 profile_name 命名的那套
+    # (密码留空=沿用该套已存的);只有当它就是当前生效的那套时,
+    # 才同步到实际发信设置 smtp_*,避免改备用配置把正在用的弄乱。
+    profiles = mail_profiles()
+    active = active_profile_name()
+    pname = str(data.get("profile_name", "") or "").strip() or active or "默认配置"
     new_pass = str(data.get("pass", "") or "").strip()
-    if new_pass:
-        store.set_setting("smtp_pass", new_pass)
+    old = next((p for p in profiles if p["name"] == pname), None)
+    prof = {"name": pname, "host": host, "port": str(port), "security": security,
+            "user": user, "pass": new_pass or (old.get("pass", "") if old else ""),
+            "from": sender}
+    if old:
+        profiles[profiles.index(old)] = prof
+    else:
+        profiles.append(prof)
+    _save_profiles(profiles)
+    if pname == active or not active:
+        _apply_profile(prof)
     if enabled == "1" and not notify_ready(notify_cfg()):
-        return jsonify({"ok": False, "error": "启用前需填好 SMTP 密码/授权码"}), 400
+        return jsonify({"ok": False, "error": "启用前需填好 SMTP 密码/授权码(指当前生效的那套配置)"}), 400
     if buyer == "1" and not smtp_ready(notify_cfg()):
         return jsonify({"ok": False, "error": "启用买家发货邮件前需填好 SMTP 服务器、账号和密码/授权码"}), 400
     return jsonify({"ok": True})
@@ -1462,6 +1529,33 @@ def admin_notify_test():
                                "【发卡网】邮件通知测试", "这是一封测试邮件,说明邮件通知配置正确。")
     if not ok:
         return jsonify({"ok": False, "error": f"发送失败:{err}"}), 400
+    return jsonify({"ok": True})
+
+
+@app.route("/admin/api/mail-profiles/activate", methods=["POST"])
+def admin_mail_profile_activate():
+    require_admin()
+    check_csrf()
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "") or "").strip()
+    profiles = mail_profiles()
+    for p in profiles:
+        if p["name"] == name:
+            _save_profiles(profiles)
+            _apply_profile(p)
+            return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "配置不存在"}), 404
+
+
+@app.route("/admin/api/mail-profiles/delete", methods=["POST"])
+def admin_mail_profile_delete():
+    require_admin()
+    check_csrf()
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "") or "").strip()
+    if name == active_profile_name():
+        return jsonify({"ok": False, "error": "这是当前生效的配置,先切换到别的配置再删除"}), 400
+    _save_profiles([p for p in mail_profiles() if p["name"] != name])
     return jsonify({"ok": True})
 
 
