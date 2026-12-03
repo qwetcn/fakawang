@@ -62,6 +62,7 @@ textarea { resize: vertical; line-height: 1.6; }
 .desc { font-size: 14px; line-height: 1.7; white-space: normal; overflow-wrap: break-word; }
 .desc img { max-width: 100%; height: auto; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .tbl th, .tbl td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #f0f0f5; vertical-align: middle; }
 .tbl input { padding: 7px 9px; font-size: 14px; }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; word-break: break-all; }
@@ -101,6 +102,18 @@ code { background: #f1f5f9; padding: 2px 6px; border-radius: 6px; font-size: 13p
   .card-price { font-size: 15px; }
   .ribbon { font-size: 11px; padding: 2px 7px; top: 7px; left: 7px; }
   .card-img.ph { font-size: 32px; }
+  /* 后台表格:列不换行、整表在 .tbl-wrap 里横向滚动,不再把订单号挤成竖条 */
+  .tbl th, .tbl td { white-space: nowrap; }
+  .tbl .mono { word-break: normal; }
+  /* 卡密内容太长:限定宽度内折行,免得一格把表撑出几屏 */
+  #cardTable td.mono { white-space: normal; word-break: break-all; min-width: 170px; max-width: 250px; }
+  /* 订单详情里的长单号/网关号/邮箱别撑破面板 */
+  .tabpage h3, .tabpage p { overflow-wrap: anywhere; }
+  /* 工具条(下拉+输入框+按钮)窄屏自动换行,输入框别再各占一整行 */
+  .btn-row select, .btn-row input { flex: 1 1 130px; width: auto; min-width: 0; }
+  .btn-row .btn { flex: 0 0 auto; }
+  .panel { padding: 14px; }
+  .coupon-row input { min-width: 0; }
 }
 
 .qr-img { width: 240px; height: 240px; max-width: 80vw; border-radius: 12px; border: 1px solid #e6e7f0; }

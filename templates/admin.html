@@ -42,7 +42,7 @@
 <h3>添加分类</h3>
 <div class="form-row"><input id="catName" placeholder="分类名"><input id="catSort" type="number" value="0" placeholder="排序"><button class="btn primary" id="btnAddCat">添加</button></div>
 </div>
-<div class="panel"><table class="tbl" id="catTable"></table></div>
+<div class="panel"><div class="tbl-wrap"><table class="tbl" id="catTable"></table></div></div>
 </section>
 
 <section id="tab-products" class="tabpage" style="display:none">
@@ -76,7 +76,7 @@
 <button class="btn" id="btnResetProd">清空表单</button>
 </div>
 </div>
-<div class="panel"><table class="tbl" id="prodTable"></table></div>
+<div class="panel"><div class="tbl-wrap"><table class="tbl" id="prodTable"></table></div></div>
 </section>
 
 <section id="tab-cards" class="tabpage" style="display:none">
@@ -93,7 +93,7 @@
 <button class="btn" id="btnDelCards">删除选中(仅未售出)</button>
 <span class="muted" id="cardTotal"></span>
 </div>
-<table class="tbl" id="cardTable"></table>
+<div class="tbl-wrap"><table class="tbl" id="cardTable"></table></div>
 <div class="btn-row"><button class="btn" id="cardPrev">上一页</button><button class="btn" id="cardNext">下一页</button></div>
 </div>
 </section>
@@ -105,7 +105,7 @@
 <input id="orderQ" placeholder="订单号/邮箱搜索">
 <button class="btn primary" id="btnSearchOrders">搜索</button>
 </div>
-<table class="tbl" id="orderTable"></table>
+<div class="tbl-wrap"><table class="tbl" id="orderTable"></table></div>
 <div class="btn-row"><button class="btn" id="orderPrev">上一页</button><button class="btn" id="orderNext">下一页</button></div>
 </div>
 <div class="panel" id="orderDetail" style="display:none"></div>
@@ -120,7 +120,7 @@
 <input id="couponQ" placeholder="券码/邮箱搜索">
 <button class="btn primary" id="btnSearchCoupons">搜索</button>
 </div>
-<div class="panel"><table class="tbl" id="couponTable"></table></div>
+<div class="panel"><div class="tbl-wrap"><table class="tbl" id="couponTable"></table></div></div>
 <div class="btn-row"><button class="btn" id="couponPrev">上一页</button><button class="btn" id="couponNext">下一页</button></div>
 </section>
 
@@ -459,7 +459,7 @@ var html = '<h3>订单 ' + o.out_trade_no + ' · ' + statusText(o.status) + '</h
 + (o.amount_offset_cents ? '<p>微信随机尾数: +' + money(o.amount_offset_cents) + ' · 买家应付 ' + money(o.due_cents) + '</p>' : '')
 + (o.refund_coupon ? '<p class="warn">已发退款补偿券: ' + esc(o.refund_coupon.code) + ' ' + money(o.refund_coupon.amount_cents) + '</p>' : '')
 + (o.cancel_reason ? '<p>取消原因: ' + esc(o.cancel_reason) + '</p>' : '')
-+ '<table class="tbl"><tr><th>商品</th><th>数量</th><th>单价</th></tr>' + o.items.map(function(it){ return '<tr><td>' + esc(it.product_name) + '</td><td>' + it.qty + '</td><td>' + money(it.unit_price_cents) + '</td></tr>';}).join('') + '</table>';
++ '<div class="tbl-wrap"><table class="tbl"><tr><th>商品</th><th>数量</th><th>单价</th></tr>' + o.items.map(function(it){ return '<tr><td>' + esc(it.product_name) + '</td><td>' + it.qty + '</td><td>' + money(it.unit_price_cents) + '</td></tr>';}).join('') + '</table></div>';
 var pend = o.items.filter(function(it){ return it.fulfill_mode === 'manual' && (it.qty - (it.allocated || 0)) > 0; });
 if (pend.length && o.status !== 'cancelled') {
 html += '<h4>手动发货内容</h4>' + pend.map(function(it){
