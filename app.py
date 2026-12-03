@@ -1750,7 +1750,14 @@ def admin_cards(pid):
         return jsonify({"ok": True, "cards": rows, "total": total})
     check_csrf()
     data = request.get_json(silent=True) or {}
-    lines = str(data.get("lines", "")).splitlines()[:20000]
+    text = str(data.get("lines", ""))
+    if data.get("mode") == "blank":
+        # 空行分隔:一条卡密可以是多行,卡与卡之间空一行;块内换行原样保留
+        import re as _re
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        lines = [b.strip() for b in _re.split(r"\n\s*\n", text) if b.strip()][:20000]
+    else:
+        lines = text.splitlines()[:20000]
     n = store.add_cards(pid, lines)
     return jsonify({"ok": True, "added": n})
 

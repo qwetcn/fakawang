@@ -83,8 +83,9 @@
 <div class="panel">
 <label>选择商品 <select id="cardProd"></select></label>
 <p id="cardCounts" class="muted"></p>
-<label>批量添加卡密(每行一条)</label>
+<label>批量添加卡密 <select id="cardMode" style="width:auto;display:inline-block;padding:6px 10px"><option value="line">每行一条</option><option value="blank">空行分隔(一条卡密可多行)</option></select></label>
 <textarea id="cardLines" rows="6" placeholder="账号----密码----2FA密钥&#10;一行一条,不要空行"></textarea>
+<p class="muted" id="cardModeHint">每行一条:粘贴时一行就是一条卡密。有些卡密自带多行内容(如第一行是说明、第二行才是链接),那种选「空行分隔」,卡与卡之间空一行,多行内容会作为一整条导入,不会被拆散。</p>
 <button class="btn primary" id="btnAddCards">添加卡密</button>
 </div>
 <div class="panel">
@@ -417,15 +418,20 @@ document.getElementById('cardTotal').textContent = '共 ' + res.d.total + ' 条'
 var p = PRODUCTS.find(function(x){ return x.id === +pid;});
 document.getElementById('cardCounts').textContent = p? ('当前库存(未售出): ' + p.stock): '';
 document.getElementById('cardTable').innerHTML = '<tr><th></th><th>ID</th><th>卡密内容</th><th>状态</th><th>订单</th></tr>' + res.d.cards.map(function(c){
-return '<tr><td><input type="checkbox" class="card-check" value="' + c.id + '"></td><td>' + c.id + '</td><td class="mono">' + esc(c.content) + '</td><td>' + (c.status === 'unused'? '未售出': '已售出') + '</td><td>' + (c.order_id || '') + '</td></tr>';
+return '<tr><td><input type="checkbox" class="card-check" value="' + c.id + '"></td><td>' + c.id + '</td><td class="mono card-content">' + esc(c.content) + '</td><td>' + (c.status === 'unused'? '未售出': '已售出') + '</td><td>' + (c.order_id || '') + '</td></tr>';
 }).join('');
 });
 }
+document.getElementById('cardMode').onchange = function(){
+document.getElementById('cardLines').placeholder = this.value === 'blank'
+? '以下是您的卡密信息：\n+6285----https://example.com/getcode?id=xxx\n\n以下是您的卡密信息：\n+6285----https://example.com/getcode?id=yyy'
+: '账号----密码----2FA密钥\n一行一条,不要空行';
+};
 document.getElementById('btnAddCards').onclick = function(){
 var pid = document.getElementById('cardProd').value;
 var lines = document.getElementById('cardLines').value;
 if (!pid) return alert('先选择商品');
-api('/admin/api/products/' + pid + '/cards', 'POST', {lines: lines}).then(function(res){
+api('/admin/api/products/' + pid + '/cards', 'POST', {lines: lines, mode: document.getElementById('cardMode').value}).then(function(res){
 if (res.d.ok) { alert('添加了 ' + res.d.added + ' 条'); document.getElementById('cardLines').value = ''; loadCardsInit();}
 else alert(res.d.error);
 });
