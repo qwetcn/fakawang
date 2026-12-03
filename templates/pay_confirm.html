@@ -38,8 +38,8 @@
   <form method="post">
     {% for it in manual_items %}
     <div style="text-align:left;margin:10px 0">
-      <label><b>{{ it.product_name }}</b>（需发货 {{ it.pending }} 件，每行一条）</label>
-      <textarea name="manual_{{ it.product_id }}" rows="4" placeholder="一行一条发货内容">{{ manual_values.get(it.product_id|string, '') }}</textarea>
+      <label><b>{{ it.product_name }}</b>（需发货 {{ it.pending }} 件；一条可写多行，多件时空一行分隔）</label>
+      <textarea name="manual_{{ it.product_id }}" rows="4" placeholder="发货内容">{{ manual_values.get(it.product_id|string, '') }}</textarea>
     </div>
     {% endfor %}
     <div class="btn-row center-row">

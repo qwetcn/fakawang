@@ -470,7 +470,7 @@ var pend = o.items.filter(function(it){ return it.fulfill_mode === 'manual' && (
 if (pend.length && o.status !== 'cancelled') {
 html += '<h4>手动发货内容</h4>' + pend.map(function(it){
 var n = it.qty - (it.allocated || 0);
-return '<label>' + esc(it.product_name) + '(待发 ' + n + ' 件,一行一条,填入要发给买家的内容)<textarea class="manual-box" data-pid="' + it.product_id + '" rows="3" placeholder="如:账号----密码"></textarea></label>';
+return '<label>' + esc(it.product_name) + '(待发 ' + n + ' 件,填入要发给买家的内容;一条可以写多行,多件时条与条之间空一行)<textarea class="manual-box" data-pid="' + it.product_id + '" rows="3" placeholder="如:账号----密码"></textarea></label>';
 }).join('') + '<p class="muted">填了内容就按填的发,不用提前导卡密;不填则按库存分配。</p>';
 }
 var groups = Object.keys(o.cards || {});
@@ -506,8 +506,7 @@ body = {reason: ri ? ri.value : ''};
 if (act === 'fulfill') {
 var mc = {};
 document.querySelectorAll('.manual-box').forEach(function(ta){
-var lines = ta.value.split('\n').map(function(x){ return x.trim(); }).filter(function(x){ return x; });
-if (lines.length) mc[ta.getAttribute('data-pid')] = lines;
+if (ta.value.trim()) mc[ta.getAttribute('data-pid')] = ta.value;
 });
 body = {manual_cards: mc};
 }

@@ -570,8 +570,8 @@ class Store:
     def fulfill_order(self, order_id, trade_no="", include_manual=False, manual_contents=None):
         """发货。include_manual=False(支付回调/查单)时只发自动发货商品,
         手动发货商品留待后台处理;include_manual=True(后台手动发货)时全发。
-        manual_contents={product_id:[内容行]}:手动发货商品优先用填入的内容直接发货
-        (一行一条,无需库存);没填内容时回退到库存分配。按已发卡数补发剩余数量,
+        manual_contents={product_id:[每件的内容]}:手动发货商品优先用填入的内容直接发货
+        (一条内容可多行,无需库存);没填内容时回退到库存分配。按已发卡数补发剩余数量,
         缺货时状态为 paid_unfulfilled。"""
         with WRITE_LOCK:
             conn = self._conn()
@@ -617,12 +617,14 @@ class Store:
                         continue
                     if it["fulfill_mode"] == "manual" and include_manual:
                         lines = (manual_contents or {}).get(it["product_id"]) or []
-                        for ln in lines:
+                        for ln in lines[:need]:
                             conn.execute(
                                 "INSERT INTO cards(product_id, content, source, status, order_id,"
                                 " created_at, used_at) VALUES (?, ?, 'manual', 'used', ?, ?, ?)",
                                 (it["product_id"], ln, order_id, now_str(), now_str()))
                         if lines:
+                            if len(lines) < need:
+                                manual_pending = True
                             continue
                     cards = conn.execute(
                         "SELECT id FROM cards WHERE product_id=? AND status='unused'"

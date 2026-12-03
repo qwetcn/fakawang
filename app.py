@@ -988,19 +988,41 @@ def api_request_confirm(out_trade_no):
     return jsonify({"ok": True})
 
 
+def _split_manual_entries(raw, need):
+    """发货框内容拆条,返回 [每件的内容]。一条内容本身可以是多行:
+    ①空行分隔的块数正好等于待发件数 → 按块;②只待发 1 件 → 整框就是那一条
+    (写几行都算一条,不会被按行拆散);③非空行数正好等于待发件数 → 按行
+    (老习惯一行一条);④有空行分块 → 按块;⑤否则按行。"""
+    text = (raw or "").replace("\r\n", "\n").replace("\r", "\n")
+    if not text.strip():
+        return []
+    import re as _re
+    blocks = [b.strip() for b in _re.split(r"\n\s*\n", text) if b.strip()]
+    lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
+    if len(blocks) == need:
+        return blocks
+    if need == 1:
+        return [text.strip()]
+    if len(lines) == need:
+        return lines
+    if len(blocks) > 1:
+        return blocks
+    return lines
+
+
 def _parse_manual_contents(form, manual_items):
-    """解析发货框:返回 (contents, error)。contents: {product_id: [内容行]}。
+    """解析发货框:返回 (contents, error)。contents: {product_id: [每件的内容]}。
     每件手动商品至少填满待发数量,每件最多 200 条(与后台一致)。"""
     contents = {}
     for it in manual_items:
         raw = form.get("manual_%s" % it["product_id"], "") or ""
-        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
-        if len(lines) < it["pending"]:
+        entries = _split_manual_entries(raw, it["pending"])
+        if len(entries) < it["pending"]:
             return None, "%s 还差 %d 条发货内容(需 %d 条,已填 %d 条)" % (
-                it["product_name"], it["pending"] - len(lines), it["pending"], len(lines))
-        if len(lines) > 200:
+                it["product_name"], it["pending"] - len(entries), it["pending"], len(entries))
+        if len(entries) > 200:
             return None, "%s 最多 200 条发货内容" % it["product_name"]
-        contents[it["product_id"]] = lines
+        contents[it["product_id"]] = entries
     return contents, None
 
 
@@ -1815,19 +1837,22 @@ def admin_order_fulfill(oid):
     raw = data.get("manual_cards") or {}
     manual_contents = {}
     if isinstance(raw, dict):
+        needs = {it["product_id"]: it["pending"]
+                 for it in store.pending_manual_items(oid)}
         for k, v in raw.items():
             try:
                 pid = int(k)
             except (TypeError, ValueError):
                 continue
             if isinstance(v, str):
-                v = v.split("\n")
-            if not isinstance(v, list):
+                entries = _split_manual_entries(v, needs.get(pid, 1))
+            elif isinstance(v, list):
+                entries = [str(x).strip() for x in v if str(x).strip()]
+            else:
                 continue
-            lines = [str(x).strip() for x in v]
-            lines = [x for x in lines if x][:200]
-            if lines:
-                manual_contents[pid] = lines
+            entries = entries[:200]
+            if entries:
+                manual_contents[pid] = entries
     try:
         store.fulfill_order(oid, include_manual=True, manual_contents=manual_contents)
     except ValueError as e:
